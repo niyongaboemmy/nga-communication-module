@@ -1173,10 +1173,13 @@ describe('hardening: second review', () => {
     expect(checked(await send(`bearer ${u.misToken}`)).status).toBe(200);
     expect(checked(await send(`Bearer   ${u.misToken}  `)).status).toBe(200);
     const before = verifyCalls;
-    const res = await send(`Bearer ${'x'.repeat(5000)}`);
-    expect(res.status).toBe(401);
-    expect(res.body.code).toBe('MIS_TOKEN_INVALID');
+    const res = await send(`Bearer ${'x'.repeat(40_000)}`);
+    // refused unseen: by this check (401) or, past Node's header limit, by Node (431)
+    expect([401, 431]).toContain(res.status);
     expect(verifyCalls).toBe(before);
+    // A super admin's real token is ~8 KB: it is verified, not refused unseen.
+    await send(`Bearer ${'y'.repeat(9000)}`);
+    expect(verifyCalls).toBeGreaterThan(before);
   });
 
   it('M-01 labels an unnamed group chat as a group, never as a direct message', async () => {

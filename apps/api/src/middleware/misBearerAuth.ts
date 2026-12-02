@@ -37,8 +37,12 @@ export interface MisBearerRequest extends AuthenticatedRequest {
 
 const VERIFY_TTL_MS = 60_000;
 const MAX_CACHED = 5_000;
-/** Longer than any real MIS JWT. */
-const MAX_TOKEN_LENGTH = 4096;
+/**
+ * MIS session tokens carry the person's permissions and schools: a super admin's is
+ * ~8 KB and grows with every capability. 4096 refused them, so Home showed Tupo as
+ * "offline" for super admins. 32 KB still bounds the hashing work.
+ */
+const MAX_TOKEN_LENGTH = 32 * 1024;
 /** Keyed by a hash of the token, which already pins one tenant (its `tid` claim). */
 const verified = new Map<string, { misUserId: string; expiresAt: number }>();
 
