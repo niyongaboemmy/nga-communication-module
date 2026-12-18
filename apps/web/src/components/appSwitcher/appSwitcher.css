@@ -25,74 +25,102 @@
   --sw-blue: #93c5fd;
   --sw-bone: #374151;
 }
-.nga-sw { display: flex; flex: none; }
+.nga-sw { position: relative; display: flex; flex: none; }
 .nga-sw *, .nga-sw-layer * { box-sizing: border-box; }
 .nga-sw :is(i, em), .nga-sw-layer :is(i, em) { font-style: normal; }
 .nga-sw button, .nga-sw-layer button { margin: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .nga-sw :focus-visible, .nga-sw-layer :focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 
-.nga-sw-logo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; }
+/* One tile shape for every logo: drawn logos fill it, bare marks sit on a white plate. */
+.nga-sw-logo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 26%; overflow: hidden; }
 .nga-sw-logo > :is(svg, img) { display: block; width: 100%; height: 100%; object-fit: contain; }
-.nga-sw-letter { border-radius: 27%; background: #2563eb; color: #fff; font-weight: 700; font-size: 15px; }
+.nga-sw-layer .nga-sw-plate { background: #fff; border: 1px solid var(--sw-line); }
+.nga-sw-layer .nga-sw-plate > :is(svg, img) { width: 68%; height: 68%; }
+.nga-sw-letter { background: #2563eb; color: #fff; font-weight: 700; font-size: 15px; }
 
-/* The button */
-.nga-sw .nga-sw-btn { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 9px 0 7px; border: 1px solid var(--sw-line); border-radius: 999px; transition: background-color 0.15s, border-color 0.15s; }
-.nga-sw .nga-sw-btn:hover, .nga-sw .nga-sw-btn[aria-expanded="true"] { background: var(--sw-hover); }
-.nga-sw-name { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
-.nga-sw-peek { display: flex; align-items: center; padding-left: 9px; border-left: 1px solid var(--sw-line); }
-.nga-sw-peek > i { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--sw-line); border-radius: 50%; background: var(--sw-card); }
-.nga-sw-peek > i + i { margin-left: -7px; }
-.nga-sw-peek .nga-sw-logo { width: 16px; height: 16px; }
-.nga-sw-peek .nga-sw-letter { font-size: 10px; }
-.nga-sw-peek > .nga-sw-more { font-size: 11px; font-weight: 700; color: var(--sw-soft); }
+/* The button: this app, then the others as a little hand of cards that pops up on hover. */
+.nga-sw .nga-sw-btn { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 9px 0 6px; border: 1px solid transparent; border-radius: 999px; -webkit-tap-highlight-color: transparent; transition: background-color 0.18s, border-color 0.18s, transform 0.18s; }
+.nga-sw .nga-sw-btn:is(:hover, [aria-expanded="true"]) { background: var(--sw-tint); border-color: var(--sw-tint-line); }
+.nga-sw .nga-sw-btn:active { transform: scale(0.97); }
+.nga-sw-btn > .nga-sw-logo { width: 28px; height: 28px; border-radius: 0; overflow: visible; }
+.nga-sw-name { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; white-space: nowrap; }
+.nga-sw-peek { display: flex; align-items: center; padding-left: 2px; }
+.nga-sw-peek > i { --tilt: -9deg; --out: -3px; position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--sw-card); rotate: var(--tilt); transition: rotate 0.32s cubic-bezier(0.3, 1.7, 0.5, 1), translate 0.32s cubic-bezier(0.3, 1.7, 0.5, 1), scale 0.32s cubic-bezier(0.3, 1.7, 0.5, 1); }
+.nga-sw-peek > i:nth-child(2) { --tilt: 3deg; --out: -1px; --wait: 0.05s; }
+.nga-sw-peek > i:nth-child(3) { --tilt: -4deg; --out: 1.5px; --wait: 0.1s; }
+.nga-sw-peek > i:nth-child(n + 4) { --tilt: 8deg; --out: 4px; --wait: 0.15s; }
+.nga-sw-peek > i + i { margin-left: -4px; }
+.nga-sw-peek .nga-sw-logo { width: 21px; height: 21px; border-radius: 6.5px; }
+.nga-sw-peek .nga-sw-plate { background: #fff; box-shadow: inset 0 0 0 1px var(--sw-line); }
+.nga-sw-peek .nga-sw-plate > :is(svg, img) { width: 74%; height: 74%; }
+.nga-sw-peek .nga-sw-letter { font-size: 11px; }
+.nga-sw-peek > .nga-sw-more { font-size: 10.5px; font-weight: 700; letter-spacing: -0.02em; color: var(--sw-blue); }
+.nga-sw-more::before { content: ""; position: absolute; inset: 1.5px; z-index: -1; border-radius: 6.5px; background: var(--sw-tint); }
 .nga-sw-peek > .nga-sw-narrow { display: none; }
-.nga-sw-chev { display: grid; color: var(--sw-soft); transition: transform 0.18s; }
-.nga-sw-btn[aria-expanded="true"] .nga-sw-chev { transform: rotate(180deg); }
+.nga-sw-btn:is(:hover, :focus-visible, [aria-expanded="true"]) .nga-sw-peek > i { animation: none; rotate: 0deg; translate: var(--out) -1.5px; scale: 1.06; transition-delay: var(--wait, 0s); }
+.nga-sw-chev { display: grid; color: var(--sw-soft); transition: transform 0.2s, color 0.2s; }
+.nga-sw-btn:hover .nga-sw-chev { color: var(--sw-blue); transform: translateY(1.5px); }
+.nga-sw-btn[aria-expanded="true"] .nga-sw-chev { color: var(--sw-blue); transform: rotate(180deg); }
+/* New here: three small waves, then still. */
+.nga-sw-new .nga-sw-btn:not(:hover, :focus-visible, [aria-expanded="true"]) .nga-sw-peek > i { animation: nga-sw-hop 2.6s ease-in-out calc(0.8s + var(--wait, 0s) * 1.6) 3; }
+.nga-sw .nga-sw-hint { position: absolute; top: calc(100% + 12px); left: 4px; z-index: 5; width: max-content; max-width: min(280px, calc(100vw - 24px)); padding: 10px 16px 11px; border-radius: 16px; background: #1d4ed8; color: #fff; text-align: left; transform-origin: 40px 0; animation: nga-sw-in 0.28s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.nga-sw .nga-sw-hint:hover { background: #1e40af; }
+.nga-sw-hint::before { content: ""; position: absolute; top: -5px; left: 34px; width: 14px; height: 14px; border-radius: 4px; background: inherit; rotate: 45deg; }
+.nga-sw-hint > * { position: relative; display: block; }
+.nga-sw-hint b { font-size: 13.5px; font-weight: 650; }
+.nga-sw-hint span { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 
-/* The card */
-.nga-sw-layer { position: fixed; inset: 0; z-index: 1000; font-size: 14px; }
+/* The card: a small launcher grid. */
+.nga-sw-layer { position: fixed; inset: 0; z-index: 1000; font-size: 13px; }
 .nga-sw-veil { position: absolute; inset: 0; }
-.nga-sw-card { position: absolute; display: flex; flex-direction: column; width: min(520px, calc(100vw - 24px)); max-height: min(620px, calc(100dvh - 88px)); border: 1px solid var(--sw-line); border-radius: 24px; background: var(--sw-card); overflow: hidden; animation: nga-sw-in 0.16s ease-out; }
+.nga-sw-card { position: absolute; display: flex; flex-direction: column; width: min(328px, calc(100vw - 24px)); max-height: min(520px, calc(100dvh - 84px)); border: 1px solid var(--sw-line); border-radius: 22px; background: color-mix(in srgb, var(--sw-card) 92%, transparent); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6); overflow: hidden; transform-origin: 28px 0; animation: nga-sw-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .nga-sw-card:focus { outline: none; }
-.nga-sw-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 10px 22px; }
-.nga-sw-layer .nga-sw-head h2 { margin: 0; font-family: inherit; font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: var(--sw-ink); }
-.nga-sw-layer .nga-sw-x { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; color: var(--sw-soft); }
-.nga-sw-layer .nga-sw-x:hover { background: var(--sw-hover); }
-.nga-sw-find { display: flex; align-items: center; gap: 10px; flex: none; height: 44px; margin: 0 16px 12px; padding: 0 16px; border: 1px solid var(--sw-line); border-radius: 999px; color: var(--sw-soft); }
-.nga-sw-find:focus-within { border-color: #3b82f6; }
-.nga-sw-layer .nga-sw-find input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; color: var(--sw-ink); font: inherit; font-size: 15px; }
+.nga-sw-head { display: flex; align-items: center; gap: 4px; flex: none; padding: 10px 10px 4px 18px; }
+.nga-sw-layer .nga-sw-head h2 { flex: 1; margin: 0; font-family: inherit; font-size: 14px; font-weight: 650; line-height: 1.3; letter-spacing: 0; color: var(--sw-ink); }
+.nga-sw-layer .nga-sw-get { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px; color: var(--sw-blue); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.nga-sw-layer .nga-sw-get:hover { background: var(--sw-hover); }
+.nga-sw-layer .nga-sw-x { display: none; place-items: center; width: 40px; height: 40px; border-radius: 999px; color: var(--sw-soft); }
+.nga-sw-find { display: flex; align-items: center; gap: 8px; flex: none; height: 34px; margin: 4px 12px 6px; padding: 0 12px; border-radius: 999px; background: var(--sw-hover); color: var(--sw-soft); }
+.nga-sw-find:focus-within { outline: 2px solid #3b82f6; outline-offset: -1px; }
+.nga-sw-layer .nga-sw-find input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; box-shadow: none; color: var(--sw-ink); font: inherit; font-size: 13px; }
 .nga-sw-layer .nga-sw-find input::placeholder { color: var(--sw-soft); opacity: 1; }
-.nga-sw-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
-.nga-sw-here { display: flex; align-items: center; gap: 14px; margin: 0 4px 10px; padding: 12px 14px; border: 1px solid var(--sw-tint-line); border-radius: 18px; background: var(--sw-tint); }
-.nga-sw-here .nga-sw-logo, .nga-sw-app .nga-sw-logo { width: 44px; height: 44px; }
-.nga-sw-here .nga-sw-letter, .nga-sw-app .nga-sw-letter { font-size: 20px; }
-.nga-sw-text { flex: 1; min-width: 0; }
-.nga-sw-text > * { display: block; }
-.nga-sw-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 650; color: var(--sw-ink); }
-.nga-sw-text small { margin-top: 2px; text-wrap: balance; font-size: 13px; color: var(--sw-soft); }
-.nga-sw-here small { color: var(--sw-blue); font-weight: 550; }
-.nga-sw-text em { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--sw-blue); }
-.nga-sw-layer .nga-sw-home { flex: none; height: 36px; padding: 0 16px; border: 1px solid var(--sw-line); border-radius: 999px; background: var(--sw-card); font-size: 14px; font-weight: 600; }
-.nga-sw-layer .nga-sw-home:hover { background: var(--sw-hover); }
-.nga-sw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin: 0; padding: 0; list-style: none; }
-.nga-sw-grid > li { display: flex; margin: 0; padding: 0; }
-.nga-sw-layer .nga-sw-app { position: relative; display: flex; flex: 1; align-items: center; gap: 14px; min-width: 0; min-height: 76px; padding: 12px 18px; border-radius: 18px; color: inherit; text-decoration: none; transition: background-color 0.12s; }
-.nga-sw-layer a.nga-sw-app:hover, .nga-sw-layer a.nga-sw-app:focus-visible { background: var(--sw-hover); }
+.nga-sw-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px 10px; }
+.nga-sw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.nga-sw-grid > li { display: flex; min-width: 0; margin: 0; padding: 0; }
+.nga-sw-layer .nga-sw-app { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 11px 4px 9px; border-radius: 16px; color: var(--sw-ink); text-align: center; text-decoration: none; transition: background-color 0.15s; }
+.nga-sw-layer :is(a, button).nga-sw-app:is(:hover, :focus-visible) { background: var(--sw-hover); }
 .nga-sw-layer .nga-sw-app:focus-visible { outline-offset: -2px; }
-.nga-sw-out { position: absolute; top: 10px; right: 10px; color: var(--sw-soft); opacity: 0; transition: opacity 0.12s; }
-.nga-sw-app:is(:hover, :focus-visible) .nga-sw-out { opacity: 1; }
-.nga-sw-layer .nga-sw-none { margin: 0; padding: 28px 24px 32px; text-align: center; font-size: 14px; color: var(--sw-soft); }
-.nga-sw-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; min-height: 52px; padding: 6px 12px 6px 22px; border-top: 1px solid var(--sw-line); font-size: 13px; color: var(--sw-soft); }
-.nga-sw-layer .nga-sw-foot a { display: inline-flex; align-items: center; gap: 7px; flex: none; height: 40px; padding: 0 14px; border-radius: 999px; color: var(--sw-blue); font-weight: 600; text-decoration: none; }
-.nga-sw-layer .nga-sw-foot a:hover { background: var(--sw-hover); }
+.nga-sw-app .nga-sw-logo { width: 46px; height: 46px; transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+.nga-sw-app .nga-sw-letter { font-size: 20px; }
+:is(a, button).nga-sw-app:hover .nga-sw-logo { transform: scale(1.06); }
+:is(a, button).nga-sw-app:active .nga-sw-logo { transform: scale(0.94); }
+.nga-sw-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 550; line-height: 1.3; }
+/* The app you are in */
+.nga-sw-layer .nga-sw-on, .nga-sw-layer button.nga-sw-on:is(:hover, :focus-visible) { background: var(--sw-tint); }
+.nga-sw-on .nga-sw-label { color: var(--sw-blue); font-weight: 650; }
+/* What waits in an app */
+.nga-sw-pin { position: relative; display: grid; }
+.nga-sw-count { position: absolute; top: -6px; right: -8px; min-width: 20px; height: 20px; padding: 0 5px; border: 2px solid var(--sw-card); border-radius: 999px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.nga-sw-layer .nga-sw-none { margin: 0; padding: 14px 16px 18px; text-align: center; font-size: 13px; color: var(--sw-soft); }
+.nga-sw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* What an app is for: beside the card, sliding along as the pointer moves from app to app. */
+.nga-sw-tip { position: absolute; width: 264px; border: 1px solid var(--sw-line); border-radius: 18px; background: var(--sw-card); translate: 0 -50%; pointer-events: none; transform-origin: 0 50%; transition: top 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); animation: nga-sw-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.nga-sw-tip::before { content: ""; position: absolute; top: 50%; left: -6px; width: 11px; height: 11px; border: solid var(--sw-line); border-width: 0 0 1px 1px; border-radius: 0 0 0 3px; background: inherit; translate: 0 -50%; rotate: 45deg; }
+.nga-sw-tip-in { position: relative; display: flex; gap: 12px; padding: 13px 16px 14px 14px; animation: nga-sw-fade 0.18s ease-out; }
+.nga-sw-tip-in > div { flex: 1; min-width: 0; }
+.nga-sw-tip .nga-sw-logo { width: 36px; height: 36px; }
+.nga-sw-tip b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; }
+.nga-sw-layer .nga-sw-tip p { display: -webkit-box; margin: 2px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; color: var(--sw-soft); }
+.nga-sw-note { display: inline-block; margin-top: 8px; padding: 2px 9px; border-radius: 999px; background: var(--sw-tint); color: var(--sw-blue); font-size: 11.5px; font-weight: 600; }
 
 /* Loading */
 .nga-sw .nga-sw-bone, .nga-sw-layer .nga-sw-bone { background: var(--sw-bone); animation: nga-sw-pulse 0.9s ease-in-out infinite alternate; }
-.nga-sw-ghost .nga-sw-logo { border-radius: 27%; }
-.nga-sw-ghost .nga-sw-text i { height: 12px; width: 60%; border-radius: 999px; }
-.nga-sw-ghost .nga-sw-text i + i { width: 90%; height: 10px; margin-top: 8px; }
+.nga-sw-line { width: 56px; height: 10px; margin: 3px 0; border-radius: 999px; }
 
-@keyframes nga-sw-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes nga-sw-in { from { opacity: 0; transform: scale(0.94); } }
+@keyframes nga-sw-hop { 0%, 30%, 100% { translate: 0 0; rotate: var(--tilt); } 9% { translate: 0 -5px; rotate: 0deg; } 19% { translate: 0 1px; } }
+@keyframes nga-sw-fade { from { opacity: 0; } }
 @keyframes nga-sw-up { from { transform: translateY(40%); opacity: 0; } }
 @keyframes nga-sw-pulse { to { opacity: 0.5; } }
 
@@ -103,32 +131,34 @@
 /* Phones: a tighter button, and the card becomes a bottom sheet. */
 @media (max-width: 639px) {
   .nga-sw:not(.nga-sw-roomy) .nga-sw-name { display: none; }
-  .nga-sw .nga-sw-btn { gap: 6px; padding: 0 7px 0 6px; }
-  .nga-sw-name { font-size: 16px; }
-  .nga-sw-peek { padding-left: 6px; }
-  .nga-sw-peek > i { width: 24px; height: 24px; }
-  .nga-sw-peek > i + i { margin-left: -9px; }
+  .nga-sw .nga-sw-btn { gap: 6px; padding: 0 7px 0 5px; }
   .nga-sw-peek > i:nth-child(3), .nga-sw-peek > .nga-sw-wide { display: none; }
   .nga-sw-peek > .nga-sw-narrow { display: grid; }
+  .nga-sw-tip { display: none; }
   .nga-sw-veil { background: rgb(17 24 39 / 0.45); }
-  .nga-sw-layer .nga-sw-card { top: auto !important; bottom: 0; left: 0 !important; width: 100%; max-height: min(82dvh, 720px); border-width: 1px 0 0; border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation-name: nga-sw-up; animation-duration: 0.22s; }
-  .nga-sw-grid { grid-template-columns: minmax(0, 1fr); }
-  .nga-sw-layer .nga-sw-app { min-height: 68px; padding: 10px 18px; }
+  .nga-sw-layer .nga-sw-card { top: auto !important; bottom: 0; left: 0 !important; width: 100%; max-height: min(80dvh, 640px); border-width: 1px 0 0; border-radius: 26px 26px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation-name: nga-sw-up; animation-duration: 0.24s; }
+  .nga-sw-head { padding: 12px 10px 4px 20px; }
+  .nga-sw-layer .nga-sw-head h2 { font-size: 17px; }
+  .nga-sw-layer .nga-sw-get { height: 40px; padding: 0 14px; font-size: 14px; }
+  .nga-sw-layer .nga-sw-x { display: grid; }
+  .nga-sw-body { padding: 6px 8px 18px; }
+  .nga-sw-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 2px; }
+  .nga-sw-app .nga-sw-logo { width: 54px; height: 54px; }
+  .nga-sw-find { height: 44px; }
   .nga-sw-layer .nga-sw-find input { font-size: 16px; }
 }
 /* Small phones: the stacked logos alone say "more apps"; every pixel goes to the bar. */
 @media (max-width: 439px) {
   .nga-sw:not(.nga-sw-roomy) .nga-sw-chev { display: none; }
   .nga-sw:not(.nga-sw-roomy) .nga-sw-btn { gap: 5px; padding: 0 5px; }
-  .nga-sw:not(.nga-sw-roomy) .nga-sw-peek { padding-left: 0; border-left: 0; }
 }
 @media (max-width: 379px) {
-  .nga-sw:not(.nga-sw-roomy) .nga-sw-peek > i + i { margin-left: -13px; }
+  .nga-sw:not(.nga-sw-roomy) .nga-sw-peek > i + i { margin-left: -11px; }
+  .nga-sw:not(.nga-sw-roomy) .nga-sw-btn { padding: 0 3px; }
 }
 @media (min-width: 768px) and (max-width: 899px) {
   .nga-sw:not(.nga-sw-roomy) .nga-sw-chev { display: none; }
 }
-@media (hover: none) { .nga-sw-out { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) {
   .nga-sw *, .nga-sw-layer * { animation: none !important; transition: none !important; }
 }

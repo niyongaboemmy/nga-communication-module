@@ -25,8 +25,8 @@ export interface SwitcherApp {
   iconUrl?: string | null;
   /** SSO client id: picks the built-in logo and wording for our own apps. */
   clientId?: string | null;
-  /** Short note such as "3 to do"; only pass real numbers. */
-  note?: string | null;
+  /** What waits there, e.g. { count: 3, label: "3 to do" }; only pass real numbers. */
+  waiting?: { count: number; label: string } | null;
   link: LinkProps;
 }
 
@@ -86,12 +86,19 @@ const TupoMark = () => (
   </svg>
 );
 
-/** Our own apps, in the order people meet them. Tendo's mark is an image it serves itself. */
-const KNOWN: Record<KnownId, { name: string; description: string; mark?: () => ReactNode; icon?: string }> = {
-  mis: { name: "Amashuri", description: "Timetable, lessons and reports", mark: () => <AmashuriMark /> },
-  taskmentor_app: { name: "TaskMentor", description: "Quizzes, assignments and marks", mark: () => <TaskMentorMark /> },
-  discipline_attendance: { name: "Tendo", description: "Attendance and discipline", icon: "https://tendo.amashuri.com/icon.png" },
-  tupo: { name: "Tupo", description: "Chat, meetings, mail and feed", mark: () => <TupoMark /> },
+/** Tendo's mark is an image it serves itself; the viewBox trims its empty margin and a stray dash in the file. */
+const TendoMark = () => (
+  <svg viewBox="31 35 306 306" aria-hidden="true">
+    <image href="https://tendo.amashuri.com/icon.png" width="374" height="374" />
+  </svg>
+);
+
+/** Our own apps, in the order people meet them. `plate`: a bare mark that needs a tile behind it. */
+const KNOWN: Record<KnownId, { name: string; description: string; about: string; mark: () => ReactNode; plate?: boolean }> = {
+  mis: { name: "Amashuri", description: "Timetable, lessons and reports", about: "Your school's main app: timetable, lessons, school records and reports.", mark: () => <AmashuriMark /> },
+  taskmentor_app: { name: "TaskMentor", description: "Quizzes, assignments and marks", about: "Take or set quizzes, hand in and grade assignments, and follow marks.", mark: () => <TaskMentorMark /> },
+  discipline_attendance: { name: "Tendo", description: "Attendance and discipline", about: "Class registers, attendance and student discipline in one place.", mark: () => <TendoMark />, plate: true },
+  tupo: { name: "Tupo", description: "Chat, meetings, mail and feed", about: "Chat with your school, join meetings, send mail and read the feed.", mark: () => <TupoMark />, plate: true },
 };
 const ORDER = Object.keys(KNOWN);
 
@@ -111,16 +118,21 @@ const describe = (a: SwitcherApp) => {
   return text.toLowerCase() === a.name.trim().toLowerCase() ? "" : text;
 };
 
-/** The app's logo; its first letter when the image is missing or doesn't load. */
+/** The popup always says something: our own wording, else what the school's administrator wrote, else a plain line. */
+const explain = (a: SwitcherApp) => known(a.clientId)?.about ?? (describe(a) || `Another app your school uses. Opens ${a.name}.`);
+
+/**
+ * The app's logo on a tile of one shape, so logos of every kind line up; the
+ * first letter when the image is missing or doesn't load.
+ */
 const AppLogo = ({ name, clientId, iconUrl }: { name: string; clientId?: string | null; iconUrl?: string | null }) => {
   const k = known(clientId);
-  const src = k?.icon ?? iconUrl ?? null;
   const [failed, setFailed] = useState<string | null>(null);
-  if (k?.mark) return <span className="nga-sw-logo">{k.mark()}</span>;
-  if (src && failed !== src) {
+  if (k) return <span className={`nga-sw-logo${k.plate ? " nga-sw-plate" : ""}`}>{k.mark()}</span>;
+  if (iconUrl && failed !== iconUrl) {
     return (
-      <span className="nga-sw-logo">
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
+      <span className="nga-sw-logo nga-sw-plate">
+        <img src={iconUrl} alt="" draggable={false} onError={() => setFailed(iconUrl)} />
       </span>
     );
   }
@@ -139,21 +151,53 @@ const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
 const CHEVRON = "m6 9 6 6 6-6";
 const CLOSE = "M18 6 6 18M6 6l12 12";
 const SEARCH = "m21 21-4.3-4.3M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z";
-const OUT = "M7 17 17 7M8 7h9v9";
 const GET = "M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14";
 
-/** Search is worth its space only once the list no longer reads at a glance. */
-const SEARCH_FROM = 5;
+/** Search is worth its space only once the grid no longer reads at a glance (more than three rows). */
+const SEARCH_FROM = 9;
 const PEEK = 3;
-const CARD_W = 520;
+const CARD_W = 328;
+const COLS = 3;
+const PHONE_COLS = 4;
 const PHONE = "(max-width: 639px)";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.(PHONE).matches;
+
+/**
+ * First-time hint. One cookie for every *.amashuri.com app, so a person is shown
+ * around once and not again in each app: "open" once they have opened the card,
+ * else how many times the hint was shown (it gives up after three).
+ */
+const HINT_COOKIE = "nga_sw";
+const HINT_MAX = 3;
+const readHint = () => (typeof document === "undefined" ? "open" : (document.cookie.match(/(?:^|; )nga_sw=([^;]*)/)?.[1] ?? "0"));
+const writeHint = (value: string) => {
+  const shared = /(^|\.)amashuri\.com$/.test(window.location.hostname) ? "; domain=.amashuri.com; secure" : "";
+  document.cookie = `${HINT_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax${shared}`;
+};
+const isNewHere = () => {
+  const v = readHint();
+  return v !== "open" && Number(v) < HINT_MAX;
+};
 
 interface CardProps extends Pick<AppSwitcherProps, "current" | "loading" | "onHome" | "installLink"> {
   list: SwitcherApp[];
   anchor: RefObject<HTMLButtonElement | null>;
   close: (refocus?: boolean) => void;
 }
+
+interface Tip {
+  id: string;
+  name: string;
+  text: string;
+  note?: string;
+  clientId?: string | null;
+  iconUrl?: string | null;
+  top: number;
+  left: number;
+}
+/** A pause before the first popup, so crossing the card doesn't flash one; then it follows at once. */
+const TIP_WAIT = 180;
+const TIP_LINGER = 120;
 
 /** The card itself; mounted only while open, so search and focus start fresh each time. */
 const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }: CardProps) => {
@@ -162,6 +206,34 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const tipId = useId();
+
+  // What an app is for, beside the card and level with the app, so it never covers another one.
+  const [tip, setTip] = useState<Tip | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hideTip = (wait = 0) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setTip(null), wait);
+  };
+  const showTip = (tile: HTMLElement, what: Omit<Tip, "top" | "left">, wait: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const c = card.current?.getBoundingClientRect();
+      if (!c) return;
+      const r = tile.getBoundingClientRect();
+      setTip({ ...what, top: r.top + r.height / 2, left: c.right + 12 });
+    }, wait);
+  };
+  const tipFor = (target: EventTarget, wait: number) => {
+    const tile = (target as HTMLElement).closest<HTMLElement>("[data-app]");
+    if (!tile) return hideTip(TIP_LINGER);
+    const id = tile.dataset.app!;
+    if (id === current) return showTip(tile, { id, name: here.name, text: here.about, note: "You are here", clientId: current }, wait);
+    const a = list.find((x) => x.id === id);
+    if (a) showTip(tile, { id, name: a.name, text: explain(a), note: a.waiting?.count ? a.waiting.label : undefined, clientId: a.clientId, iconUrl: a.iconUrl }, wait);
+  };
+  const describedBy = (id: string) => (tip?.id === id ? tipId : undefined);
 
   const q = query.trim().toLowerCase();
   const shown = q ? list.filter((a) => `${a.name} ${describe(a)}`.toLowerCase().includes(q)) : list;
@@ -172,7 +244,7 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
     const place = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
-      setPos({ top: r.bottom + 10, left: Math.max(12, Math.min(r.left, window.innerWidth - CARD_W - 12)) });
+      setPos({ top: r.bottom + 8, left: Math.max(12, Math.min(r.left, window.innerWidth - CARD_W - 12)) });
     };
     place();
     window.addEventListener("resize", place);
@@ -197,7 +269,7 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
     const root = card.current;
     if (!root) return;
     if (e.key === "Tab") {
-      const stops = Array.from(root.querySelectorAll<HTMLElement>("a[href],button,input"));
+      const stops = Array.from(root.querySelectorAll<HTMLElement>("a[href],button,input")).filter((el) => el.offsetParent !== null);
       const first = stops[0];
       const last = stops[stops.length - 1];
       const at = document.activeElement;
@@ -219,7 +291,7 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
       tiles[0]?.click();
       return;
     }
-    const cols = isPhone() ? 1 : 2;
+    const cols = isPhone() ? PHONE_COLS : COLS;
     const step = ({ ArrowDown: cols, ArrowUp: -cols, ArrowRight: inField ? 0 : 1, ArrowLeft: inField ? 0 : -1 } as Record<string, number>)[e.key];
     if (!step) return;
     e.preventDefault();
@@ -242,7 +314,20 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
         style={pos ? { top: pos.top, left: pos.left } : undefined}
       >
         <div className="nga-sw-head">
-          <h2 id={titleId}>Your apps</h2>
+          <h2 id={titleId}>Apps</h2>
+          {installLink && (
+            <a
+              {...installLink}
+              className="nga-sw-get"
+              onClick={(e) => {
+                installLink.onClick?.(e);
+                window.setTimeout(() => close(false), 0);
+              }}
+            >
+              <Icon d={GET} size={14} />
+              Install
+            </a>
+          )}
           <button type="button" className="nga-sw-x" aria-label="Close" onClick={() => close()}>
             <Icon d={CLOSE} size={18} />
           </button>
@@ -250,88 +335,91 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
 
         {searchable && (
           <label className="nga-sw-find">
-            <Icon d={SEARCH} />
+            <Icon d={SEARCH} size={15} />
             <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find an app" aria-label="Find an app" autoComplete="off" />
           </label>
         )}
 
-        <div className="nga-sw-body">
-          {!q && (
-            <div className="nga-sw-here">
-              <AppLogo name={here.name} clientId={current} />
-              <span className="nga-sw-text">
-                <b>{here.name}</b>
-                <small>You are here</small>
-              </span>
-              <button
-                type="button"
-                className="nga-sw-home"
-                onClick={() => {
-                  close(false);
-                  onHome();
-                }}
-              >
-                Home
-              </button>
-            </div>
-          )}
-
-          {loading && !list.length ? (
-            <div className="nga-sw-grid" role="status" aria-label="Loading your apps">
-              {[0, 1, 2, 3].map((i) => (
-                <span key={i} className="nga-sw-app nga-sw-ghost">
-                  <span className="nga-sw-logo nga-sw-bone" />
-                  <span className="nga-sw-text">
-                    <i className="nga-sw-bone" />
-                    <i className="nga-sw-bone" />
-                  </span>
-                </span>
-              ))}
-            </div>
-          ) : shown.length ? (
-            <ul className="nga-sw-grid">
-              {shown.map((a) => {
-                const text = describe(a);
-                return (
-                  <li key={a.id}>
-                    <a {...a.link} data-app={a.id} className="nga-sw-app" title={`Open ${a.name}`}>
-                      <AppLogo {...a} />
-                      <span className="nga-sw-text">
-                        <b>{a.name}</b>
-                        {text && <small>{text}</small>}
-                        {a.note && <em>{a.note}</em>}
-                      </span>
-                      <span className="nga-sw-out">
-                        <Icon d={OUT} />
-                      </span>
-                    </a>
+        <div className="nga-sw-body" onScroll={() => tip && hideTip()}>
+          <ul
+            className="nga-sw-grid"
+            onPointerOver={(e) => e.pointerType !== "touch" && tipFor(e.target, tip ? 0 : TIP_WAIT)}
+            onPointerLeave={() => hideTip(TIP_LINGER)}
+            onFocus={(e) => e.target.matches(":focus-visible") && tipFor(e.target, 0)}
+            onBlur={() => hideTip()}
+          >
+            {!q && (
+              <li>
+                <button
+                  type="button"
+                  data-app={current}
+                  aria-current="page"
+                  className="nga-sw-app nga-sw-on"
+                  aria-describedby={describedBy(current)}
+                  onClick={() => {
+                    close(false);
+                    onHome();
+                  }}
+                >
+                  <AppLogo name={here.name} clientId={current} />
+                  <span className="nga-sw-label">{here.name}</span>
+                </button>
+              </li>
+            )}
+            {loading && !list.length
+              ? Array.from({ length: 5 }, (_, i) => (
+                  <li key={i} aria-hidden="true">
+                    <span className="nga-sw-app">
+                      <span className="nga-sw-logo nga-sw-bone" />
+                      <span className="nga-sw-line nga-sw-bone" />
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
-          ) : (
+                ))
+              : shown.map((a) => {
+                  const waiting = a.waiting && a.waiting.count > 0 ? a.waiting : null;
+                  return (
+                    <li key={a.id}>
+                      <a
+                        {...a.link}
+                        data-app={a.id}
+                        className="nga-sw-app"
+                        aria-describedby={describedBy(a.id)}
+                        aria-label={waiting ? `${a.name}, ${waiting.label}` : a.name}
+                      >
+                        <span className="nga-sw-pin">
+                          <AppLogo {...a} />
+                          {waiting && <span className="nga-sw-count">{waiting.count > 99 ? "99+" : waiting.count}</span>}
+                        </span>
+                        <span className="nga-sw-label">{a.name}</span>
+                      </a>
+                    </li>
+                  );
+                })}
+          </ul>
+          {loading && !list.length && (
+            <span className="nga-sw-sr" role="status">
+              Loading your apps
+            </span>
+          )}
+          {!loading && !shown.length && (
             <p className="nga-sw-none" role="status">
               {q ? `No app matches “${query.trim()}”.` : "No other apps are open to you yet. Your school's administrator can add them."}
             </p>
           )}
         </div>
-
-        <div className="nga-sw-foot">
-          <span>One sign-in for your Amashuri apps</span>
-          {installLink && (
-            <a
-              {...installLink}
-              onClick={(e) => {
-                installLink.onClick?.(e);
-                window.setTimeout(() => close(false), 0);
-              }}
-            >
-              <Icon d={GET} />
-              Install apps
-            </a>
-          )}
-        </div>
       </div>
+      {tip && (
+        <div id={tipId} role="tooltip" className="nga-sw-tip" style={{ top: tip.top, left: tip.left }}>
+          <div key={tip.id} className="nga-sw-tip-in">
+            <AppLogo {...tip} />
+            <div>
+              <b>{tip.name}</b>
+              <p>{tip.text}</p>
+              {tip.note && <span className="nga-sw-note">{tip.note}</span>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
@@ -349,11 +437,34 @@ export const AppSwitcher = ({ current, apps, loading = false, open, onOpenChange
     [onOpenChange],
   );
 
+  // Someone who has never opened the card: the logos wave, then a short hint.
+  const [fresh, setFresh] = useState(isNewHere);
+  const [hint, setHint] = useState(false);
+  const ready = fresh && list.length > 0;
+  useEffect(() => {
+    if (!ready) return;
+    const show = window.setTimeout(() => {
+      setHint(true);
+      writeHint(String(Number(readHint()) + 1));
+    }, 1800);
+    const hide = window.setTimeout(() => setHint(false), 12_000);
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+    };
+  }, [ready]);
+  const openCard = () => {
+    writeHint("open");
+    setFresh(false);
+    setHint(false);
+    onOpenChange(true);
+  };
+
   const names = list.map((a) => a.name);
   const label = names.length ? `${here.name}. Switch app: ${names.join(", ")}` : `${here.name}. Switch app`;
 
   return (
-    <div className={`nga-sw${nameOnPhone ? " nga-sw-roomy" : ""}`}>
+    <div className={`nga-sw${nameOnPhone ? " nga-sw-roomy" : ""}${ready ? " nga-sw-new" : ""}`}>
       <button
         ref={button}
         type="button"
@@ -362,7 +473,7 @@ export const AppSwitcher = ({ current, apps, loading = false, open, onOpenChange
         aria-expanded={open}
         aria-label={label}
         title="Switch app"
-        onClick={() => (open ? close(false) : onOpenChange(true))}
+        onClick={() => (open ? close(false) : openCard())}
       >
         <AppLogo name={here.name} clientId={current} />
         <span className="nga-sw-name">{here.name}</span>
@@ -380,10 +491,16 @@ export const AppSwitcher = ({ current, apps, loading = false, open, onOpenChange
           </span>
         )}
         <span className="nga-sw-chev">
-          <Icon d={CHEVRON} />
+          <Icon d={CHEVRON} size={14} />
         </span>
       </button>
 
+      {hint && !open && (
+        <button type="button" className="nga-sw-hint" onClick={openCard}>
+          <b>Psst, more apps in here</b>
+          <span>{names.slice(0, 2).join(", ")}{names.length > 2 ? ` and ${names.length - 2} more` : ""}</span>
+        </button>
+      )}
       {open && <AppsCard current={current} list={list} loading={loading} onHome={onHome} installLink={installLink} anchor={button} close={close} />}
     </div>
   );
