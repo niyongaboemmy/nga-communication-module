@@ -3,7 +3,6 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LogOut, Sun, Moon, Search, MoreHorizontal, Command, Settings as SettingsIcon,
 } from 'lucide-react';
-import { Logo } from '../components/Logo';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { Avatar, IconButton, UnreadBadge } from '../components/ui';
@@ -346,15 +345,9 @@ const TopBar: React.FC<{ onOpenSearch: () => void; myPresence: Presence }> = ({ 
          context; without this the later sibling would paint over the menus. */
       className="relative z-50 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-border-light/70 bg-white/80 px-3 backdrop-blur-md sm:px-4 dark:border-border-dark/40 dark:bg-chrome-dark/80"
     >
-      {/* Left cluster — waffle then logo, identical to the MIS and TaskMentor. */}
+      {/* Left: the app switcher, the same in every Amashuri app. */}
       <div className="flex min-w-0 items-center gap-1 sm:gap-2">
         <AppsSwitcher />
-        <NavLink to="/app" className="flex items-center gap-2 rounded-xl px-1 py-1">
-          <Logo size={26} />
-          <span className="text-base font-bold tracking-tight text-text-primary-light dark:text-text-primary-dark">
-            Tupo
-          </span>
-        </NavLink>
       </div>
 
       {/* Centre — the ⌘K entry point from SRS §15.1. It is a button, not an
