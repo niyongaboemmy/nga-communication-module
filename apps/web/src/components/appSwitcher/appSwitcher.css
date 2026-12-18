@@ -104,12 +104,23 @@
 .nga-sw-layer .nga-sw-none { margin: 0; padding: 14px 16px 18px; text-align: center; font-size: 13px; color: var(--sw-soft); }
 .nga-sw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* What an app is for: beside the card, sliding along as the pointer moves from app to app. */
+.nga-sw-tip { position: absolute; width: 264px; border: 1px solid var(--sw-line); border-radius: 18px; background: var(--sw-card); translate: 0 -50%; pointer-events: none; transform-origin: 0 50%; transition: top 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); animation: nga-sw-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.nga-sw-tip::before { content: ""; position: absolute; top: 50%; left: -6px; width: 11px; height: 11px; border: solid var(--sw-line); border-width: 0 0 1px 1px; border-radius: 0 0 0 3px; background: inherit; translate: 0 -50%; rotate: 45deg; }
+.nga-sw-tip-in { position: relative; display: flex; gap: 12px; padding: 13px 16px 14px 14px; animation: nga-sw-fade 0.18s ease-out; }
+.nga-sw-tip-in > div { flex: 1; min-width: 0; }
+.nga-sw-tip .nga-sw-logo { width: 36px; height: 36px; }
+.nga-sw-tip b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; }
+.nga-sw-layer .nga-sw-tip p { display: -webkit-box; margin: 2px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; color: var(--sw-soft); }
+.nga-sw-note { display: inline-block; margin-top: 8px; padding: 2px 9px; border-radius: 999px; background: var(--sw-tint); color: var(--sw-blue); font-size: 11.5px; font-weight: 600; }
+
 /* Loading */
 .nga-sw .nga-sw-bone, .nga-sw-layer .nga-sw-bone { background: var(--sw-bone); animation: nga-sw-pulse 0.9s ease-in-out infinite alternate; }
 .nga-sw-line { width: 56px; height: 10px; margin: 3px 0; border-radius: 999px; }
 
 @keyframes nga-sw-in { from { opacity: 0; transform: scale(0.94); } }
 @keyframes nga-sw-hop { 0%, 30%, 100% { translate: 0 0; rotate: var(--tilt); } 9% { translate: 0 -5px; rotate: 0deg; } 19% { translate: 0 1px; } }
+@keyframes nga-sw-fade { from { opacity: 0; } }
 @keyframes nga-sw-up { from { transform: translateY(40%); opacity: 0; } }
 @keyframes nga-sw-pulse { to { opacity: 0.5; } }
 
@@ -123,6 +134,7 @@
   .nga-sw .nga-sw-btn { gap: 6px; padding: 0 7px 0 5px; }
   .nga-sw-peek > i:nth-child(3), .nga-sw-peek > .nga-sw-wide { display: none; }
   .nga-sw-peek > .nga-sw-narrow { display: grid; }
+  .nga-sw-tip { display: none; }
   .nga-sw-veil { background: rgb(17 24 39 / 0.45); }
   .nga-sw-layer .nga-sw-card { top: auto !important; bottom: 0; left: 0 !important; width: 100%; max-height: min(80dvh, 640px); border-width: 1px 0 0; border-radius: 26px 26px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); animation-name: nga-sw-up; animation-duration: 0.24s; }
   .nga-sw-head { padding: 12px 10px 4px 20px; }

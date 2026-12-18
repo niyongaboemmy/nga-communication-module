@@ -94,11 +94,11 @@ const TendoMark = () => (
 );
 
 /** Our own apps, in the order people meet them. `plate`: a bare mark that needs a tile behind it. */
-const KNOWN: Record<KnownId, { name: string; description: string; mark: () => ReactNode; plate?: boolean }> = {
-  mis: { name: "Amashuri", description: "Timetable, lessons and reports", mark: () => <AmashuriMark /> },
-  taskmentor_app: { name: "TaskMentor", description: "Quizzes, assignments and marks", mark: () => <TaskMentorMark /> },
-  discipline_attendance: { name: "Tendo", description: "Attendance and discipline", mark: () => <TendoMark />, plate: true },
-  tupo: { name: "Tupo", description: "Chat, meetings, mail and feed", mark: () => <TupoMark />, plate: true },
+const KNOWN: Record<KnownId, { name: string; description: string; about: string; mark: () => ReactNode; plate?: boolean }> = {
+  mis: { name: "Amashuri", description: "Timetable, lessons and reports", about: "Your school's main app: timetable, lessons, school records and reports.", mark: () => <AmashuriMark /> },
+  taskmentor_app: { name: "TaskMentor", description: "Quizzes, assignments and marks", about: "Take or set quizzes, hand in and grade assignments, and follow marks.", mark: () => <TaskMentorMark /> },
+  discipline_attendance: { name: "Tendo", description: "Attendance and discipline", about: "Class registers, attendance and student discipline in one place.", mark: () => <TendoMark />, plate: true },
+  tupo: { name: "Tupo", description: "Chat, meetings, mail and feed", about: "Chat with your school, join meetings, send mail and read the feed.", mark: () => <TupoMark />, plate: true },
 };
 const ORDER = Object.keys(KNOWN);
 
@@ -117,6 +117,9 @@ const describe = (a: SwitcherApp) => {
   const text = known(a.clientId)?.description ?? a.description?.trim() ?? "";
   return text.toLowerCase() === a.name.trim().toLowerCase() ? "" : text;
 };
+
+/** The popup always says something: our own wording, else what the school's administrator wrote, else a plain line. */
+const explain = (a: SwitcherApp) => known(a.clientId)?.about ?? (describe(a) || `Another app your school uses. Opens ${a.name}.`);
 
 /**
  * The app's logo on a tile of one shape, so logos of every kind line up; the
@@ -182,6 +185,20 @@ interface CardProps extends Pick<AppSwitcherProps, "current" | "loading" | "onHo
   close: (refocus?: boolean) => void;
 }
 
+interface Tip {
+  id: string;
+  name: string;
+  text: string;
+  note?: string;
+  clientId?: string | null;
+  iconUrl?: string | null;
+  top: number;
+  left: number;
+}
+/** A pause before the first popup, so crossing the card doesn't flash one; then it follows at once. */
+const TIP_WAIT = 180;
+const TIP_LINGER = 120;
+
 /** The card itself; mounted only while open, so search and focus start fresh each time. */
 const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }: CardProps) => {
   const here = KNOWN[current];
@@ -189,6 +206,34 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const tipId = useId();
+
+  // What an app is for, beside the card and level with the app, so it never covers another one.
+  const [tip, setTip] = useState<Tip | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hideTip = (wait = 0) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setTip(null), wait);
+  };
+  const showTip = (tile: HTMLElement, what: Omit<Tip, "top" | "left">, wait: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const c = card.current?.getBoundingClientRect();
+      if (!c) return;
+      const r = tile.getBoundingClientRect();
+      setTip({ ...what, top: r.top + r.height / 2, left: c.right + 12 });
+    }, wait);
+  };
+  const tipFor = (target: EventTarget, wait: number) => {
+    const tile = (target as HTMLElement).closest<HTMLElement>("[data-app]");
+    if (!tile) return hideTip(TIP_LINGER);
+    const id = tile.dataset.app!;
+    if (id === current) return showTip(tile, { id, name: here.name, text: here.about, note: "You are here", clientId: current }, wait);
+    const a = list.find((x) => x.id === id);
+    if (a) showTip(tile, { id, name: a.name, text: explain(a), note: a.waiting?.count ? a.waiting.label : undefined, clientId: a.clientId, iconUrl: a.iconUrl }, wait);
+  };
+  const describedBy = (id: string) => (tip?.id === id ? tipId : undefined);
 
   const q = query.trim().toLowerCase();
   const shown = q ? list.filter((a) => `${a.name} ${describe(a)}`.toLowerCase().includes(q)) : list;
@@ -295,8 +340,14 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
           </label>
         )}
 
-        <div className="nga-sw-body">
-          <ul className="nga-sw-grid">
+        <div className="nga-sw-body" onScroll={() => tip && hideTip()}>
+          <ul
+            className="nga-sw-grid"
+            onPointerOver={(e) => e.pointerType !== "touch" && tipFor(e.target, tip ? 0 : TIP_WAIT)}
+            onPointerLeave={() => hideTip(TIP_LINGER)}
+            onFocus={(e) => e.target.matches(":focus-visible") && tipFor(e.target, 0)}
+            onBlur={() => hideTip()}
+          >
             {!q && (
               <li>
                 <button
@@ -304,7 +355,7 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
                   data-app={current}
                   aria-current="page"
                   className="nga-sw-app nga-sw-on"
-                  title={`${here.name}: you are here. Go to its home page`}
+                  aria-describedby={describedBy(current)}
                   onClick={() => {
                     close(false);
                     onHome();
@@ -325,7 +376,6 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
                   </li>
                 ))
               : shown.map((a) => {
-                  const text = describe(a);
                   const waiting = a.waiting && a.waiting.count > 0 ? a.waiting : null;
                   return (
                     <li key={a.id}>
@@ -333,7 +383,7 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
                         {...a.link}
                         data-app={a.id}
                         className="nga-sw-app"
-                        title={[`Open ${a.name}`, text, waiting?.label].filter(Boolean).join("\n")}
+                        aria-describedby={describedBy(a.id)}
                         aria-label={waiting ? `${a.name}, ${waiting.label}` : a.name}
                       >
                         <span className="nga-sw-pin">
@@ -358,6 +408,18 @@ const AppsCard = ({ current, list, loading, onHome, installLink, anchor, close }
           )}
         </div>
       </div>
+      {tip && (
+        <div id={tipId} role="tooltip" className="nga-sw-tip" style={{ top: tip.top, left: tip.left }}>
+          <div key={tip.id} className="nga-sw-tip-in">
+            <AppLogo {...tip} />
+            <div>
+              <b>{tip.name}</b>
+              <p>{tip.text}</p>
+              {tip.note && <span className="nga-sw-note">{tip.note}</span>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
