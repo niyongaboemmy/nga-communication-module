@@ -1,10 +1,30 @@
 name: Deploy Tupo to EC2
 
+# The runner builds (in parallel with the quality gate); the host only swaps
+# the prebuilt dists in, migrates and reloads (scripts/deploy-release.sh). It
+# reinstalls dependencies only when package-lock.json changed. An unhealthy
+# release is put back by itself (scripts/release.sh rollback).
+#
+# Actions tab -> "Run workflow":
+#   deploy    the same as a push to main
+#   hotfix    urgent: deploys without waiting for the quality gate (it still
+#             runs, alongside, and goes red if it fails)
+#   rollback  put the previous build back in seconds (or snapshot `release`)
+#   status    the snapshots kept on the host
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [deploy, hotfix, rollback, status]
+        default: deploy
+      release:
+        description: 'rollback only: the snapshot id from "status" (e.g. 20261218T074015Z). Empty = the newest.'
+        type: string
+        default: ''
       seed:
         description: >-
           Also run `npm run db:seed`. Off by default: seeding replaces every
@@ -17,29 +37,83 @@ on:
         type: boolean
         default: false
 
-# Two deploys writing the same directory would race on npm ci and pm2 reload.
-# Queue them instead, and never cancel one midway — a half-rsynced tree is a
-# broken deployment, not a skipped one.
-concurrency:
-  group: deploy-tupo
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
-  # Nothing reaches production without the quality gate passing first.
+  # Nothing reaches production without the quality gate passing first
+  # (a hotfix runs it alongside instead; see ci-hotfix).
   ci:
+    if: github.event_name == 'push' || inputs.action == 'deploy'
     uses: ./.github/workflows/ci.yml
 
-  deploy:
-    needs: ci
+  ci-hotfix:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'hotfix'
+    uses: ./.github/workflows/ci.yml
+
+  # The same `npm run build` the host used to run, on the runner.
+  build:
+    if: github.event_name == 'push' || inputs.action == 'deploy' || inputs.action == 'hotfix'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The lock file is written by npm 11; npm 10 (the runner default) fails
+      # `npm ci` on it.
+      - name: Use npm 11
+        run: npm install -g npm@11.6.2
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        run: |
+          # Public build-time values (they end up in the JavaScript anyway);
+          # the same as the host's apps/web/.env.
+          cat > apps/web/.env <<'EOF'
+          VITE_MIS_LOGIN_URL=https://mis.amashuri.com/login
+          VITE_SSO_CLIENT_ID=tupo
+          VITE_MIS_HOME_URL=https://mis.amashuri.com
+          VITE_TASKMENTOR_HOME_URL=https://taskmentor.amashuri.com
+          VITE_SOCKET_URL=https://tupo-live.amashuri.com
+          EOF
+          # The release id in the web bundle (R-05).
+          TUPO_RELEASE="${GITHUB_SHA::8}" npm run build
+          # shellcheck disable=SC2046
+          tar -czf tupo-dist.tgz $(ls -d apps/*/dist packages/*/dist)
+          ls -lh tupo-dist.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tupo-dist
+          path: tupo-dist.tgz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
 
-      # This repository is PRIVATE and the EC2 host holds no GitHub credential,
-      # so the host cannot `git pull` the way the public nga-task-mentor repo
-      # does. The runner — which is already authenticated for this checkout —
-      # pushes the tree over rsync instead. That also keeps deploy keys off the
-      # shared box entirely.
+  # Only this job holds the lock, so a new push tests and builds while an
+  # earlier one is still deploying.
+  deploy:
+    needs: [ci, build]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && inputs.action == 'hotfix'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Two deploys writing the same directory would race on npm ci and pm2
+    # reload. Queue them instead, and never cancel one midway: a half-rsynced
+    # tree is a broken deployment, not a skipped one.
+    concurrency:
+      group: deploy-tupo
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The EC2 host holds no GitHub credential: the runner pushes the tree
+      # over rsync. That also keeps deploy keys off the shared box entirely.
       - name: Authorise SSH to the host
         env:
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
@@ -50,7 +124,29 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
+      # Builds of two pushes can finish in either order: never let an older
+      # commit replace a newer one that is already live.
+      - name: Skip if a newer release is live
+        id: guard
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          live="$(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$EC2_USER@$EC2_HOST" \
+            "cat /opt/apps/nga-communication-module/.deployed-sha 2>/dev/null || true")"
+          echo "Live release: ${live:-unknown}"
+          if [ -n "$live" ] && [ "$live" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$live" 2>/dev/null; then
+            echo "::notice::$live is live and already contains $GITHUB_SHA; nothing to deploy"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.guard.outputs.skip != 'true'
+        with:
+          name: tupo-dist
+
       - name: Sync source to the host
+        if: steps.guard.outputs.skip != 'true'
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
@@ -58,9 +154,10 @@ jobs:
         # everything --exclude'd is protected from that deletion too. Those
         # exclusions are load-bearing:
         #   .env            per-host credentials, generated on the box, never in git
-        #   node_modules    reinstalled below; rsyncing it would be enormous
+        #   node_modules    installed on the host (only when the lock changed)
         #   apps/files/storage  user uploads under the local storage driver
-        #   dist            rebuilt below
+        #   dist            prebuilt by the build job, swapped in by deploy-release.sh
+        #   .deployed-sha   which commit is live (deploy-release.sh, release.sh)
         run: |
           rsync -az --delete \
             -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
@@ -69,98 +166,37 @@ jobs:
             --exclude '.env' \
             --exclude 'apps/files/storage' \
             --exclude 'dist' \
+            --exclude '/.deployed-sha' \
+            --exclude '/.incoming-dist.*' \
+            --exclude '/tupo-dist.tgz' \
             --exclude '.meet-ui-shots' \
             --exclude '.chat-ui-shots' \
             ./ "$EC2_USER@$EC2_HOST:/opt/apps/nga-communication-module/"
+          rsync -a -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            tupo-dist.tgz "$EC2_USER@$EC2_HOST:/opt/apps/nga-communication-module/tupo-dist.tgz"
 
-      - name: Build, migrate and reload
+      - name: Migrate and reload
+        id: release
+        if: steps.guard.outputs.skip != 'true'
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           # Only a manual workflow_dispatch run carries this input; a plain
-          # push to main has no `github.event.inputs` at all, which the
-          # expression below reads as unset — so ordinary deploys never seed.
+          # push to main has no `github.event.inputs` at all, so ordinary
+          # deploys never seed.
           RUN_SEED: ${{ github.event.inputs.seed }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
-            "$EC2_USER@$EC2_HOST" "bash -euo pipefail -s" <<REMOTE
-            cd /opt/apps/nga-communication-module
-            # The release id on every error row and in the web bundle (R-05);
-            # \`pm2 reload --update-env\` below hands it to the services.
-            export TUPO_RELEASE=${GITHUB_SHA::8}
-
-            npm ci --no-audit --no-fund
-
-            # NOTE: deliberately no \`npm prune --omit=dev\`. Unlike the MIS and
-            # TaskMentor, Tupo needs devDependencies at deploy time — vite
-            # builds the web bundle and the migration runner is tsx. Pruning
-            # here is what breaks \`npm run db:migrate\` on the MIS box.
-            # R-06: keep what is running now, so scripts/release.sh rollback
-            # can put it back with one command if this release misbehaves.
-            bash scripts/release.sh snapshot
-
-            npm run build
-
-            # Tabs opened before this deploy still load the chunks they know.
-            bash scripts/release.sh keep-assets
-
-            # A database backup before every migration run (newest 10 kept).
-            # Since 0046 every tenant table has FORCE ROW LEVEL SECURITY, so a
-            # plain dump as the owner is refused ("query would be affected by
-            # row-level security"). Dump as tupo_platform — whose policy on
-            # every tenant table is USING (true) — with row security on, which
-            # reads every school's rows.
-            mkdir -p "\$HOME/tupo-backups"
-            PGPASSWORD="\$(cat "\$HOME/.tupo/db_password")" pg_dump -h 127.0.0.1 -U tupo \\
-              --role=tupo_platform --enable-row-security -Fc tupo_prod \\
-              -f "\$HOME/tupo-backups/tupo_prod-\$(date -u +%Y%m%dT%H%M%SZ)-deploy.dump"
-            ls -1t "\$HOME"/tupo-backups/*-deploy.dump | tail -n +11 | xargs -r rm -f --
-
-            # Migrations are idempotent (each file is recorded once applied),
-            # so running them on every deploy is safe and means a schema change
-            # never has to be remembered as a manual step.
-            npm run db:migrate
-
-            # School isolation gate: every table and partition with tenant_id
-            # must be under FORCE RLS with the tenant_isolation policy (on
-            # tupo_tenant_id()), and every table without tenant_id must be on
-            # the global allowlist (packages/db/src/rlsCoverage.ts). Read-only,
-            # same credentials and runner (tsx) as db:migrate. Prints
-            # "RLS check: N tables/partitions covered, 0 missing"; on any
-            # offender it exits 1, which (bash -e) fails the deploy here,
-            # BEFORE pm2 reload, so the new release never goes live on it.
-            npm run --silent db:rls-check
-
-            # RBAC seeding is deliberately NOT run on every deploy. Unlike a
-            # migration, seedRbac REPLACES each system role's permission grants
-            # with DEFAULT_ROLE_PERMISSIONS from code — so seeding on every push
-            # to main was silently reverting whatever an administrator had since
-            # changed on the Roles & Permissions screen in production. Trigger
-            # this workflow manually with the "seed" input checked instead, and
-            # only when a permission key actually changed in code.
-            if [ "$RUN_SEED" = "true" ]; then
-              npm run db:seed
-            else
-              echo "skipping db:seed (run workflow_dispatch with seed=true to run it)"
-            fi
-
-            # One-time and self-healing host setup (push keys, alert recipients,
-            # Redis ceiling, mail backfill, API cluster mode). Idempotent.
-            bash scripts/deploy-setup.sh
-
-            # reload, not restart: pm2 replaces the processes without dropping
-            # the listening socket, so an in-flight request is not killed.
-            pm2 reload ecosystem.config.cjs --update-env
-            pm2 save
-          REMOTE
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$EC2_USER@$EC2_HOST" \
+            "bash /opt/apps/nga-communication-module/scripts/deploy-release.sh '$GITHUB_SHA' /opt/apps/nga-communication-module/tupo-dist.tgz '${RUN_SEED:-false}'"
 
       - name: Verify the deployment is serving
+        if: steps.guard.outputs.skip != 'true'
         run: |
           set -e
           # pm2 has only just replaced the processes, so poll rather than
           # sampling once — a single probe would report a restart as an outage.
           for probe in api realtime files worker; do
-            for attempt in $(seq 1 10); do
+            for _ in $(seq 1 10); do
               code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
                 "https://tupo.amashuri.com/svc/$probe/health" || echo 000)
               [ "$code" = "200" ] && break
@@ -182,6 +218,7 @@ jobs:
       # (an unchanged manifest is a no-op) and deliberately NON-FATAL: an MIS
       # that is down, or not yet on access v2, must not fail a Tupo deploy.
       - name: Publish access manifest to MIS (non-fatal)
+        if: steps.guard.outputs.skip != 'true'
         continue-on-error: true
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
@@ -191,3 +228,41 @@ jobs:
             "$EC2_USER@$EC2_HOST" \
             "cd /opt/apps/nga-communication-module && npm run access:publish -w @tupo/api" \
             || echo "::warning::access manifest was not published (MIS unreachable or refused); re-run 'npm run access:publish -w @tupo/api' on the host"
+
+      # The host already rolls back a failure inside the release step; this
+      # covers a release that went live but is not serving.
+      - name: Put the previous build back (unhealthy release)
+        if: failure() && steps.release.outcome == 'success'
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$EC2_USER@$EC2_HOST" \
+            "cd /opt/apps/nga-communication-module && bash scripts/release.sh rollback && npm run --silent health"
+          echo "::error::The new release was unhealthy; the previous build is live again."
+
+  rollback:
+    if: github.event_name == 'workflow_dispatch' && (inputs.action == 'rollback' || inputs.action == 'status')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: deploy-tupo
+      cancel-in-progress: false
+    steps:
+      - name: ${{ inputs.action == 'rollback' && 'Roll back' || 'Show snapshots' }}
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          ACTION: ${{ inputs.action }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE" =~ ^([0-9]{8}T[0-9]{6}Z)?$ ]] || { echo "::error::release must be a snapshot id like 20261218T074015Z"; exit 1; }
+          mkdir -p ~/.ssh && printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          run() { ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" "cd /opt/apps/nga-communication-module && $1"; }
+          if [ "$ACTION" = rollback ]; then
+            run "bash scripts/release.sh rollback $RELEASE && npm run --silent health"
+          fi
+          { echo '```'; run "echo \"live: \$(cat .deployed-sha 2>/dev/null || echo unknown)\"; bash scripts/release.sh list"; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
