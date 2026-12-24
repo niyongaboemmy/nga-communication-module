@@ -14,6 +14,10 @@ name: Deploy Tupo to EC2
 on:
   push:
     branches: [main]
+  # A pull request that changes the deploy runs the build job only (ci.yml
+  # already gates every pull request); nothing is deployed.
+  pull_request:
+    paths: ['.github/workflows/deploy.yml', 'scripts/deploy-release.sh', 'scripts/release.sh']
   workflow_dispatch:
     inputs:
       action:
@@ -53,7 +57,7 @@ jobs:
 
   # The same `npm run build` the host used to run, on the runner.
   build:
-    if: github.event_name == 'push' || inputs.action == 'deploy' || inputs.action == 'hotfix'
+    if: github.event_name != 'workflow_dispatch' || inputs.action == 'deploy' || inputs.action == 'hotfix'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -96,8 +100,10 @@ jobs:
   # earlier one is still deploying.
   deploy:
     needs: [ci, build]
+    # Never from another branch, even by hand: only main's code goes live.
     if: >-
-      !cancelled() && needs.build.result == 'success' &&
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.build.result == 'success' &&
       (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && inputs.action == 'hotfix'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -242,7 +248,7 @@ jobs:
           echo "::error::The new release was unhealthy; the previous build is live again."
 
   rollback:
-    if: github.event_name == 'workflow_dispatch' && (inputs.action == 'rollback' || inputs.action == 'status')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.action == 'rollback' || inputs.action == 'status')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
