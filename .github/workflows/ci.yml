@@ -12,8 +12,82 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# The checks run as parallel jobs (they ran one after the other, ~4 min):
+# typecheck, the API suite in two shards, the other workspaces' tests, and
+# the web bundle budget + audit. Each job is self-contained.
+env:
+  # The API test setup creates and migrates this database itself.
+  TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/tupo_test
+  DATABASE_URL: postgres://postgres:postgres@localhost:5432/tupo_test
+  PGHOST: localhost
+  PGUSER: postgres
+  PGPASSWORD: postgres
+  REDIS_URL: redis://127.0.0.1:6379/0
+  REDIS_QUEUE_URL: redis://127.0.0.1:6379/1
+  JWT_SECRET: ci-only-secret-not-used-anywhere-else
+  NODE_ENV: test
+
 jobs:
-  test:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The lock file is written by npm 11; npm 10 (the runner default) fails
+      # `npm ci` on it.
+      - name: Use npm 11
+        run: npm install -g npm@11.6.2
+      - name: Install
+        run: npm ci
+      # Builds the shared packages first.
+      - name: Typecheck
+        run: npm run typecheck
+
+  # The API suite is most of the test time; its files run in one process
+  # against one database, so it is split across two runners, each with its
+  # own Postgres and Redis.
+  test-api:
+    name: test api (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use npm 11
+        run: npm install -g npm@11.6.2
+      - name: Install
+        run: npm ci
+      - name: Build the shared packages
+        run: npm run build:packages
+      - name: API tests (shard ${{ matrix.shard }} of 2)
+        run: npm test -w @tupo/api -- --shard=${{ matrix.shard }}/2
+
+  test-others:
+    name: test other workspaces
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -29,42 +103,57 @@ jobs:
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      # The API test setup creates and migrates this database itself.
-      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/tupo_test
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/tupo_test
-      PGHOST: localhost
-      PGUSER: postgres
-      PGPASSWORD: postgres
-      REDIS_URL: redis://127.0.0.1:6379/0
-      REDIS_QUEUE_URL: redis://127.0.0.1:6379/1
-      JWT_SECRET: ci-only-secret-not-used-anywhere-else
-      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      # The lock file is written by npm 11; npm 10 (the runner default) fails
-      # `npm ci` on it.
       - name: Use npm 11
         run: npm install -g npm@11.6.2
-
       - name: Install
         run: npm ci
-
       - name: Build the shared packages
         run: npm run build:packages
+      # Every workspace but @tupo/api, worked out from package.json so a new
+      # workspace is never silently left out.
+      - name: Tests
+        run: |
+          flags="$(node -e '
+            const fs = require("fs"), path = require("path");
+            const dirs = ["apps", "packages"].flatMap(d => fs.readdirSync(d).map(x => path.join(d, x)));
+            const names = dirs.filter(d => fs.existsSync(path.join(d, "package.json")))
+              .map(d => require(path.resolve(d, "package.json")).name).filter(n => n !== "@tupo/api");
+            console.log(names.map(n => "-w " + n).join(" "));')"
+          echo "npm run test --if-present $flags"
+          # shellcheck disable=SC2086
+          npm run test --if-present $flags
 
-      - name: Typecheck
-        run: npm run typecheck
+  # The host-side deploy scripts (deploy-release.sh, release.sh).
+  deploy-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -x scripts/deploy-release.sh scripts/test-deploy-release.sh
+      - run: bash scripts/test-deploy-release.sh
 
-      - name: Unit and integration tests
-        run: npm test
-
+  web:
+    name: web bundle budget and audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Use npm 11
+        run: npm install -g npm@11.6.2
+      - name: Install
+        run: npm ci
+      - name: Build the shared packages
+        run: npm run build:packages
       # P-01 / target T3: the first visit stays under 250 KB of gzip JS.
       # Built as production builds it: this job's NODE_ENV=test would make Vite
       # bundle React's development build and measure the wrong thing.

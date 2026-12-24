@@ -34,7 +34,9 @@ case "${1:-}" in
     # shellcheck disable=SC2046
     tar -czf "$STORE/$id/dist.tgz" $(dists)
     cp package-lock.json "$STORE/$id/" 2>/dev/null || true
-    git rev-parse HEAD > "$STORE/$id/commit" 2>/dev/null || echo unknown > "$STORE/$id/commit"
+    # The host's tree is rsynced without .git: deploy-release.sh records the
+    # live commit in .deployed-sha instead.
+    { git rev-parse HEAD 2>/dev/null || cat .deployed-sha 2>/dev/null || echo unknown; } > "$STORE/$id/commit"
     echo "release: snapshot $id ($(du -sh "$STORE/$id" | cut -f1))"
     # Portable (GNU and BSD): newest first, drop everything after $KEEP.
     for old in $(ls -1 "$STORE" | sort -r | tail -n +"$((KEEP + 1))"); do
@@ -68,6 +70,8 @@ case "${1:-}" in
       echo "release: WARNING dependencies changed since $id. If a service fails to start, run:"
       echo "         cp $STORE/$id/package-lock.json package-lock.json && npm ci && pm2 reload ecosystem.config.cjs"
     fi
+    # The commit that is live again, for the next deploy's "is this older?" check.
+    if grep -Eq '^[0-9a-f]{40}$' "$STORE/$id/commit"; then cp "$STORE/$id/commit" .deployed-sha; fi
     pm2 reload ecosystem.config.cjs --update-env
     pm2 save
     echo "release: rolled back. Run 'npm run health' to confirm."
